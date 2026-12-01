@@ -293,7 +293,7 @@ class EditMessage(__MessageBase):
   flags: int | None | Exclude=EXCLUDE
   allowed_mentions: AllowedMentions | None | Exclude=EXCLUDE
   components: list[component.ComponentClass] | None | Exclude=EXCLUDE
-  files: FormFile = FormFile()
+  files: FormFile = field(default_factory=FormFile)
   payload_json: str | None | Exclude=EXCLUDE
   attachments: list[AttachmentRequest] | None | Exclude=EXCLUDE
 
