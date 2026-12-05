@@ -1,7 +1,7 @@
 from logging import Logger
 from typing import Any
 
-from discord_lib2.cache.user.data import DataCacheVault
+from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.handler.cache_update.base_class import CacheUpdateBase, HTTPcontroller
 from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
 

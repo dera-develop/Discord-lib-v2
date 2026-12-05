@@ -9,7 +9,7 @@ from discord_lib2.command.terminal_command import TerminalCommand
 from discord_lib2.objects.resources import UserTerminalCommandResources
 from discord_lib2.objects.gateway.user_request import GatewayRequest
 from discord_lib2.objects.http_request.user_request import HttpRequest
-from discord_lib2.cache.user.data import DataCacheVault
+from discord_lib2.cache.data.core import DataCacheVault
 
 ##########################################################################
 
@@ -23,7 +23,7 @@ class TerminalListener:
     self.logger.info("Task started | name: worker=terminal_listener")
     try:
       while True:
-        inputted_command = await ainput("")
+        inputted_command: str = await ainput("")
         inputted_command = inputted_command.strip()
         self.logger.info(f"input | {inputted_command}")
         await self.input_queue.put(inputted_command)

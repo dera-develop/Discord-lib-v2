@@ -4,7 +4,7 @@ from discord_lib2.logger import Logger as MLogger
 
 from discord_lib2.handler.dispatcher import EventDispatcher
 from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
-from discord_lib2.cache.user.data import DataCacheVault
+from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.cache.system.system import SystemCacheVault
 from discord_lib2.network.http_request.http import HttpRequestController
 from discord_lib2.network.http_request.request_loader import RequestLoader

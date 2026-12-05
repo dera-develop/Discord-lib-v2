@@ -2,7 +2,7 @@ from logging import Logger
 from typing import Any
 from itertools import chain
 
-from discord_lib2.cache.user.data import DataCacheVault
+from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.cache.system.system import SystemCacheVault
 from discord_lib2.handler.cache_update.base_class import HTTPcontroller
 from discord_lib2.handler.tasks.base_class import TaskBaseClass
@@ -15,6 +15,7 @@ from discord_lib2.command.application_command import GlobalApplicationCommand, G
 from discord_lib2.objects.gateway import recv_event_object
 
 from discord_lib2.objects.http_request.body import b_interaction
+from discord_lib2.objects.types import snowflake
 
 class TaskApplicationCommand(TaskBaseClass):
   def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, data_cache: DataCacheVault, http_controller: HTTPcontroller, system_cache: SystemCacheVault, appcom_resources: ApplicationCommandResources, guild_appcoms: dict[str, dict[str, GuildApplicationCommand]], global_appcoms: dict[str, GlobalApplicationCommand]) -> None:
@@ -35,7 +36,7 @@ class TaskApplicationCommand(TaskBaseClass):
       return
     return global_appcom
 
-  def __get_guild_appcom(self, name: str, guild_id: str) -> GuildApplicationCommand|None:
+  def __get_guild_appcom(self, name: str, guild_id: snowflake) -> GuildApplicationCommand|None:
     guild_appcom = self.guild_appcoms.get(guild_id)
     if guild_appcom is None:
       guild_appcom = self.guild_appcoms.get("any")
@@ -50,7 +51,7 @@ class TaskApplicationCommand(TaskBaseClass):
 
   async def update_guild_appcom(self, event_data: dict[str, Any]):
     if event_data.get("unavailable"): return
-    guild_id: str = event_data["id"]
+    guild_id: snowflake = event_data["id"]
     get_guild_appcoms = list(self.guild_appcoms.get(guild_id, {}).values())
     get_any_appcoms = list(self.guild_appcoms.get("any", {}).values())
     new_appcoms_data = list(chain(get_guild_appcoms, get_any_appcoms))
@@ -68,7 +69,7 @@ class TaskApplicationCommand(TaskBaseClass):
     exe_infos = get_appcom_exedata(interaction_obj.data.options, global_appcom._get_functions())
     await exe_infos.func(interaction_obj, self.appcom_resources, exe_infos.args)
 
-  async def __execution_guild_application_command(self, interaction_obj: recv_event_object.ApplicationCommandInteraction, guild_id: str):
+  async def __execution_guild_application_command(self, interaction_obj: recv_event_object.ApplicationCommandInteraction, guild_id: snowflake):
     guild_appcom = self.__get_guild_appcom(interaction_obj.data.name, guild_id)
     if guild_appcom is None: return
     exe_infos = get_appcom_exedata(interaction_obj.data.options, guild_appcom._get_functions())
@@ -90,7 +91,7 @@ class TaskApplicationCommand(TaskBaseClass):
 
   ### application command autocomplete execution ###
   #TODO name_localizationの対応
-  async def __send_autocomplete_callback(self, data: dict[str, str|int|float], interaction_id: str, interaction_token: str):
+  async def __send_autocomplete_callback(self, data: dict[str, str|int|float], interaction_id: snowflake, interaction_token: str):
     req_list = b_interaction.InteractionCallbackAutocomplete([b_interaction.ACChoiceOption(k, v) for k, v in data.items()])
     req_data = self.httpapi.loader.load_request(
       b_interaction.CreateInteractionResponse(
@@ -109,7 +110,7 @@ class TaskApplicationCommand(TaskBaseClass):
     data_dict = await autocomplete_func(interaction_obj, self.appcom_resources)
     await self.__send_autocomplete_callback(data_dict, interaction_obj.id, interaction_obj.token)
 
-  async def __guild_autocomplete(self, interaction_obj: recv_event_object.ApplicationCommandAutocompleteInteraction, guild_id: str):
+  async def __guild_autocomplete(self, interaction_obj: recv_event_object.ApplicationCommandAutocompleteInteraction, guild_id: snowflake):
     guild_appcom = self.__get_guild_appcom(interaction_obj.data.name, guild_id)
     if guild_appcom is None: return
     autocomplete_func = get_autocomplete_func(interaction_obj.data.options, guild_appcom._get_functions())

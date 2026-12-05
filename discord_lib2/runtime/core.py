@@ -5,7 +5,7 @@ from discord_lib2.logger import Logger
 from discord_lib2.event import GatewayEvent
 from discord_lib2.command.terminal_command import TerminalCommand
 from discord_lib2.cache.system.system import SystemCacheVault
-from discord_lib2.cache.user.data import DataCacheVault
+from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.objects.gateway.user_request import GatewayRequest
 from discord_lib2.objects.http_request.user_request import HttpRequest
 from discord_lib2.network.http_request.http import HttpRequestController

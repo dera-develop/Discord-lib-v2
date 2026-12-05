@@ -1,6 +1,6 @@
 from logging import Logger
 
-from discord_lib2.cache.user.data import DataCacheVault
+from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.objects.gateway.user_request import GatewayRequest
 from discord_lib2.objects.http_request.user_request import HttpRequest
 from discord_lib2.logger import Logger as MLogger

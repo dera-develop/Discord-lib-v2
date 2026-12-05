@@ -3,9 +3,10 @@ from logging import Logger
 from typing import Callable, Any
 
 from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
-from discord_lib2.cache.user.data import DataCacheVault
 from discord_lib2.network.http_request import http, request_loader
-from discord_lib2.cache.user.base import UserCacheBase
+from discord_lib2.cache.data.core import DataCacheVault
+from discord_lib2.cache.data.base import DataCacheBase, Missing
+from discord_lib2.objects.types import snowflake
 
 class HTTPcontroller:
   def __init__(self, request_controller: http.HttpRequestController, request_loader: request_loader.RequestLoader) -> None:
@@ -21,7 +22,7 @@ class CacheUpdateBase:
     self.data_cache = data_cache
     self.httpapi = http_controller
 
-  def _update_cache_dict(self, update_data: dict[str, Any], target_cache: dict, class_type: type[UserCacheBase], regist_key: str|None, field_name: str|None=None, overwrite: bool=False):
+  def _update_cache_dict(self, update_data: dict[str, Any], target_cache: dict, class_type: type[DataCacheBase], regist_key: str|None, field_name: str|None=None, field_class_type: type[DataCacheBase]|None=None, overwrite: bool=False):
     """
     ### キャッシュ更新処理
     指定キャッシュを更新または上書き
@@ -29,19 +30,23 @@ class CacheUpdateBase:
     :param update_data: 更新情報本体
     :param target_cache: キャッシュの更新対象辞書
     :param class_type: 更新キャッシュ型
-    :param regist_key: 更新キャッシュキー
+    :param regist_key: 更新対象のキャッシュキー
+    :param field_name: 更新対象のフィールド 未指定ならNone
     :param overwrite: 強制初期化フラグ
     """
     if regist_key is None:  return
     if overwrite or regist_key not in target_cache:
       target_cache[regist_key] = class_type()
     if field_name is None:
-      target_cache[regist_key].update(update_data)
+      target_cache[regist_key]._update(update_data)
     else:
       attr = getattr(target_cache[regist_key], field_name)
-      attr.update(update_data)
+      if field_class_type is not None and isinstance(attr, Missing):
+        setattr(target_cache[regist_key], field_name, field_class_type())
+        attr = getattr(target_cache[regist_key], field_name)
+      attr._update(update_data)
 
-  def _update_sync(self, update_datas: list[dict[str, Any]], target_cache: dict, class_type: type[UserCacheBase], regist_key_path: str, field_name: str|None=None, overwrite: bool=False):
+  def _update_sync(self, update_datas: list[dict[str, Any]], target_cache: dict, class_type: type[DataCacheBase], regist_key_path: str, field_name: str|None=None, field_class_type: type[DataCacheBase]|None=None, overwrite: bool=False):
     """
     ### キャッシュ一括更新処理
     _update_cache_dictを使用して一括更新
@@ -59,9 +64,9 @@ class CacheUpdateBase:
         regist_key = regist_key.get(path)
       if regist_key is None: continue
       if not isinstance(regist_key, str): continue
-      self._update_cache_dict(update_data, target_cache, class_type, regist_key, field_name, overwrite)
+      self._update_cache_dict(update_data, target_cache, class_type, regist_key, field_name, field_class_type, overwrite)
 
-  def _delete_cache_dict(self, target_cache: dict, target_key: str):
+  def _delete_cache_dict(self, target_cache: dict, target_key: str|int|snowflake):
     """
     ### 対象キャッシュ削除
     対象のキャッシュを削除
@@ -72,7 +77,7 @@ class CacheUpdateBase:
     if target_key in target_cache:
       target_cache.pop(target_key)
 
-  def _add_cache_list(self, target_cache: list[str], add_key: str):
+  def _add_cache_list(self, target_cache: list, add_key: str|int|snowflake):
     """
     ### キャッシュ追加（1層配列）
     対象に値を追加（重複回避あり）
@@ -83,7 +88,7 @@ class CacheUpdateBase:
     if add_key not in target_cache:
       target_cache.append(add_key)
 
-  def _delete_cache_list(self, target_cache: list[str], target_key: str):
+  def _delete_cache_list(self, target_cache: list, target_key: str|int|snowflake):
     """
     ### 対象キャッシュ削除（1層配列）
     対象の値を削除

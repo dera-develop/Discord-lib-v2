@@ -5,9 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from discord_lib2.objects.http_request.body import b_guild
-
-snowflake = str
-ISO8601timestamp = str
+from discord_lib2.objects.types import *
 
 @dataclass
 class User:
@@ -982,7 +980,7 @@ class PingInteraction(Interaction):
 class ApplicationCommandAutocompleteInteraction(Interaction):
   @dataclass
   class ApplicationCommand:
-    id: snowflake = ""
+    id: snowflake = snowflake("")
     name: str = ""
     type: int = -1
     resolved: Interaction.ResolvedData | None=None
@@ -995,7 +993,7 @@ class ApplicationCommandAutocompleteInteraction(Interaction):
 class ApplicationCommandInteraction(Interaction):
   @dataclass
   class ApplicationCommand:
-    id: snowflake = ""
+    id: snowflake = snowflake("")
     name: str = ""
     type: int = -1
     resolved: Interaction.ResolvedData | None=None
@@ -1008,7 +1006,7 @@ class ApplicationCommandInteraction(Interaction):
 class MessageComponentInteraction(Interaction):
   @dataclass
   class MessageComponent:
-    custom_id: str = ""
+    custom_id: str = snowflake("")
     component_type: int = -1
     values: list | None=None #TODO
     resolved: Interaction.ResolvedData | None=None

@@ -2,13 +2,14 @@ from logging import Logger
 from typing import Any
 
 from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
-from discord_lib2.cache.user.guild import GuildCache
-from discord_lib2.cache.user.data import DataCacheVault
+from discord_lib2.cache.data.guild import Guild
+from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.cache.system.system import SystemCacheVault
 from discord_lib2.handler.cache_update.base_class import HTTPcontroller, CacheUpdateBase
 from discord_lib2.network.gateway.websocket import WebsocketController
 
 from discord_lib2.objects.gateway import request_payload
+from discord_lib2.objects.types import snowflake
 
 class CacheConnection(CacheUpdateBase):
   def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, data_cache: DataCacheVault, http_controller: HTTPcontroller, system_cache: SystemCacheVault, gateway_controller: WebsocketController) -> None:
@@ -26,13 +27,13 @@ class CacheConnection(CacheUpdateBase):
     self.system_cache.resume.session_id             = event_data["session_id"]
     self.system_cache.gateway.gateway_url           = event_data["resume_gateway_url"]
 
-  async def __request_guildmembers(self, guild_id: str):
+  async def __request_guildmembers(self, guild_id: snowflake):
     req_data = request_payload.RequestGuildMembers(guild_id, 0, "", True)
     await self.gateway.send(req_data.get())
 
   async def __init_guild_cache(self, event_data: dict[str, Any]):
     for u_guild in event_data["guilds"]:
-      self.data_cache.data.guilds[u_guild["id"]] = GuildCache()
+      self.data_cache.data.guilds[u_guild["id"]] = Guild()
       self.data_cache.data.guilds[u_guild["id"]].id = u_guild["id"]
       self.data_cache.data.guilds[u_guild["id"]].unavailable = u_guild["unavailable"]
       if u_guild["unavailable"]:
