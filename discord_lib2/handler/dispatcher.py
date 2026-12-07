@@ -3,7 +3,7 @@ from logging import Logger
 from typing import Callable, Any, Awaitable
 
 from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
-from discord_lib2.network.gateway.websocket import WebsocketController, DispatchEventData
+from discord_lib2.network.gateway.event_controller import EventGatewayController, DispatchEventData
 
 class EventDispatcher:
   cache_functions: dict[str, Callable[[dict], Awaitable[None]]] = {}
@@ -11,10 +11,10 @@ class EventDispatcher:
   user_event_functions: dict[str, Callable] = {}
   task_worker = None
 
-  def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, gateway_controller: WebsocketController) -> None:
+  def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, event_controller: EventGatewayController) -> None:
     self.logger = logger
     self.exception_catcher = exception_catcher
-    self.gateway_controller = gateway_controller
+    self.event_controller = event_controller
 
   def regist_cache_functions(self, functions: dict[str, Callable]):
     for k, f in functions.items():
@@ -32,7 +32,7 @@ class EventDispatcher:
     self.logger.info("Task started | name: worker=handler.dispatch_worker")
     try:
       while True:
-        dispatch_data: DispatchEventData = await self.gateway_controller.get_event_queue()
+        dispatch_data: DispatchEventData = await self.event_controller.get_dispatch()
         await self.__event_trigger(dispatch_data)
     except asyncio.CancelledError:
       return

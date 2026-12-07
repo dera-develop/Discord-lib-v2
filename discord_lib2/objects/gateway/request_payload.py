@@ -1,7 +1,6 @@
 """
 Gatewayイベントの構造体（送信側）
 """
-import json
 from dataclasses import dataclass, is_dataclass
 from typing import ClassVar
 
@@ -30,12 +29,12 @@ def asdict_exclude_filter(obj) -> dict | list:
 class UserGatewayRequestBase:
   OP: ClassVar[int]
 
-  def get(self) -> str:
+  def get(self) -> dict:
     data_payload = asdict_exclude_filter(self)
-    return json.dumps({
+    return {
       "op": self.OP,
       "d": data_payload
-    })
+    }
 
 @dataclass
 class RequestGuildMembers(UserGatewayRequestBase):

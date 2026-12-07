@@ -68,8 +68,12 @@ def __data_replace(data: dict[str, Any], replace_data: NormalizedRule) -> list|d
       for d in raw_data:
         if not isinstance(d, dict): raise CacheUpdatePreProcessingError(f"invalid received value type | key: {replace_data.key!r}, required: dict, now: {str(type(d))!r}")
         new_key = get_path_data(d, replace_data.paths)
-        if new_key in results: raise CacheUpdatePreProcessingError(f"{new_key!r} is duplicated | key: {replace_data.key!r}, path: {replace_data.paths!r}")
-        results[new_key] = d
+        if new_key in results:
+          if d == results[new_key]: continue
+          elif len(results[new_key]) > len(d): continue
+          else: results[new_key] = d
+        else:
+          results[new_key] = d
       return results
     if replace_data.is_list:
       return [get_path_data(d, replace_data.paths) for d in raw_data]
@@ -106,9 +110,20 @@ class DataUpdator:
       else:
         if not isinstance(value, dict):
           raise CacheUpdateProcessingError(f"invalid value type | key: {key!r}, need: dict, now: {str(type(value))!r}")
-        new_class = create_class()
-        new_class._update(value)
-        setattr(self.obj, key, new_class)
+        try:
+          now: DataCacheBase|Missing|None = getattr(self.obj, key)
+        except UnloadedFieldError:
+          new_class = create_class()
+          new_class._update(value)
+          setattr(self.obj, key, new_class)
+          return
+        if isinstance(now, Missing) or now is None:
+          new_class = create_class()
+          new_class._update(value)
+          setattr(self.obj, key, new_class)
+          return
+        else:
+          now._update(value)  #type: ignore
 
   def set_list(self, key: str, create_class: type[T]|None=None):
     value = self.data.get(key, MISSING)
@@ -132,12 +147,20 @@ class DataUpdator:
       self.set_raw(key)
       return
     if not isinstance(values, dict): raise CacheUpdateProcessingError(f"invalid value type | key: {key!r}, need: dict, now: {str(type(values))!r}")
-    results: dict[str|int, T] = {}
+    try:
+      results: dict[snowflake|str|int, T]|Missing|None = getattr(self.obj, key)
+    except UnloadedFieldError:
+      results = {}
+    if isinstance(results, Missing) or results is None:
+      results = {}
     for k, v in values.items():
       if not isinstance(v, dict): raise CacheUpdateProcessingError(f"invalid value type (in dict) | key: {key!r}, d_key: {k!r}, need: dict, now: {str(type(values))!r}")
-      new_class = create_class()
-      new_class._update(v)
-      results[k] = new_class
+      if k not in results:
+        new_class = create_class()
+        new_class._update(v)
+        results[k] = new_class
+      else:
+        results[k]._update(v)
     setattr(self.obj, key, results)
 
 class DataCacheBase:

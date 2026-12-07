@@ -5,17 +5,15 @@ from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.cache.system.system import SystemCacheVault
 from discord_lib2.handler.cache_update.base_class import CacheUpdateBase, HTTPcontroller
 from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
-from discord_lib2.network.gateway.websocket import WebsocketController
 
 from discord_lib2.cache.data import guild as DataGuildCache
 from discord_lib2.cache.data.base import Missing
 from discord_lib2.objects.types import snowflake
 
 class CacheGuild(CacheUpdateBase):
-  def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, data_cache: DataCacheVault, http_controller: HTTPcontroller, system_cache: SystemCacheVault, gateway_controller: WebsocketController) -> None:
+  def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, data_cache: DataCacheVault, http_controller: HTTPcontroller, system_cache: SystemCacheVault) -> None:
     super().__init__(logger, exception_catcher, data_cache, http_controller)
     self.system_cache = system_cache
-    self.gateway_controller = gateway_controller
     self.event_functions = {
       "GUILD_CREATE": self.guild_create,
       "GUILD_UPDATE": self.guild_update,

@@ -1,177 +1,187 @@
-import aiohttp
 import asyncio
+import aiohttp
 import json
 import zlib
-from typing import ClassVar, Any
-
-from aiohttp.client_exceptions import ClientConnectorDNSError
+from typing import Any, Callable
 
 from discord_lib2.logger import Logger
 from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
-from discord_lib2.cache.system.system import SystemCacheVault
-from discord_lib2.network.gateway import event_creators
 
-class DispatchEventData:
-  def __init__(self, name: str, data: Any) -> None:
-    self.name = name
-    self.data = data
+class WebsocketConnectionError(Exception):
+  def __init__(self, error: str) -> None:
+    super().__init__(f"connection error | {error}")
+
+class WebsocketTaskError(Exception):
+  def __init__(self, error: str) -> None:
+    super().__init__(f"task error | {error}")
+
+class RecvData:
+  MISSING = object()
+  def __init__(self, data: dict[str, Any]) -> None:
+    self.op = data.get("op", self.MISSING)
+    self.d  = data.get("d",  self.MISSING)
+    self.s  = data.get("s",  self.MISSING)
+    self.t  = data.get("t",  self.MISSING)
+
+class _Decompressor:
+  ZLIB_SUFFIX = b"\x00\x00\xff\xff"
+  def __init__(self, output_queue: asyncio.Queue) -> None:
+    self.buffer = bytearray()
+    self.decompressor = zlib.decompressobj()
+    self.decoder = json.JSONDecoder()
+    self.queue = output_queue
+
+  async def decode(self, msg: str):
+    pos = 0
+    length = len(msg)
+    while pos < length:
+      json_data, index = self.decoder.raw_decode(msg[pos:])
+      await self.queue.put(json_data)
+      pos += index
+
+  async def decompress(self, recv_msg: aiohttp.WSMessage) -> bool:
+    if recv_msg.type != aiohttp.WSMsgType.BINARY:  return True
+    json_raw: str|None = None
+    if isinstance(recv_msg.data, bytes):
+      self.buffer.extend(recv_msg.data)
+      if len(self.buffer) >= 4 and self.buffer[-4:] == self.ZLIB_SUFFIX:
+        json_raw = self.decompressor.decompress(self.buffer).decode("utf-8")
+        self.buffer.clear()
+        await self.decode(json_raw)
+    return False
 
 class WebsocketController:
-  URL_GATEWAY_QUERY: ClassVar[str]  = "?v=10&encoding=json&compress=zlib-stream"
-
-  OP_DISPATCH: ClassVar[int] = 0
-  OP_HEARTBEAT: ClassVar[int] = 1
-  OP_IDENTIFY: ClassVar[int] = 2
-  OP_PRESENCE_UPDATE: ClassVar[int] = 3
-  OP_VOICE_STATE_UPDATE: ClassVar[int] = 4
-  OP_RESUME: ClassVar[int] = 6
-  OP_RECONNECT: ClassVar[int] = 7
-  OP_INVALID_SESSION: ClassVar[int] = 9
-  OP_HELLO: ClassVar[int] = 10
-  OP_HEARTBEAT_ACK: ClassVar[int] = 11
-
-  RATELIMIT_GATEWAY_SEND_PER_MIN: ClassVar[int] = 120
-  __WEBSOCKET_CONNECT_TIMEOUT_TIME = 10
-
-  RECVED_CHECK_STRING: ClassVar[bytes] = b"\x00\x00\xff\xff"
-
-  def __init__(self,logger: Logger, system_cache_vault: SystemCacheVault, exception_catcher: ExceptionCatcher2):
-    self.logger = logger.get_child("Websocket")
-    self.system_cache_vault = system_cache_vault
+  def __init__(self, logger: Logger, log_name: str, exception_catcher: ExceptionCatcher2, heartbeat_func: Callable[[], dict[str, Any]], proxy: str|None=None, compress: bool=False, send_rate: int=120) -> None:
+    self.logger = logger.get_child(f"websocket.{log_name}")
+    self.log_name = log_name
     self.exception_catcher = exception_catcher
-    self.event_queue_send = asyncio.Queue()
-    self.event_queue_recv = asyncio.Queue()
-    self.event_queue_dispatch = asyncio.Queue()
+    self.get_heartbeat_data = heartbeat_func
+    self.proxy = proxy
+    self.compress = compress
+    self.send_rate = send_rate
 
-    self.con_session: aiohttp.ClientSession | None = None
-    self.ws_connection: aiohttp.ClientWebSocketResponse | None = None
+    self.session: aiohttp.ClientSession|None = None
+    self.ws_connection: aiohttp.ClientWebSocketResponse|None = None
 
-    self.system_cache_vault.gateway.heartbeat_interval = -1
-    self.bucket_send_event = 0
+    self.send_queue = asyncio.Queue()
+    self.recv_queue = asyncio.Queue()
 
-    self.op_event_functions = {
-      self.OP_DISPATCH: self.__op_event_dispatch,
-      self.OP_HEARTBEAT: self.__op_restart_heartbeat,
-      self.OP_RECONNECT: self.__op_event_reconnect,
-      self.OP_INVALID_SESSION: self.__op_event_invalid_session,
-      self.OP_HELLO: self.__op_event_hello,
-      self.OP_HEARTBEAT_ACK: self.__op_event_heartbeat_ack
-    }
+    self.__task_rate_controller: asyncio.Task|None = None
+    self.__task_recv: asyncio.Task|None = None
+    self.__task_send: asyncio.Task|None = None
+    self.__task_heartbeat: asyncio.Task|None = None
 
-  async def websocket_connect(self) -> bool:
-    self.logger.info(f"Websocket connect | target: {f"{self.system_cache_vault.gateway.gateway_url}/{self.URL_GATEWAY_QUERY}"}")
+    self.additional_tasks: dict[str, asyncio.Task] = {}
+
+    self.send_bucket = 0
+    self.heartbeat_interval = 0
+    self.heartbeat_ack_op: int = 0
+    self.heartbeat_restart_op: int|None=None
+    self.heartbeat_received = 0
+    self.heartbeat_sended = 0
+
+    self.last_sequence: int|None = None
+
+  async def connect(self, url: str, timeout: int=10) -> bool:
+    self.logger.info(f"try connection | target: {url}")
+    if self.session is None: self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout))
+    if self.ws_connection is not None:
+      self.logger.error(f"already connected | try reconnection")
+      await self.exception_catcher.set_v(ExceptionCatcher2.RECONNECT, 4000, "try reconnect")
+      while True: await asyncio.sleep(1)
     try:
-      if self.con_session is None:
-        timeout = aiohttp.ClientTimeout(total=self.__WEBSOCKET_CONNECT_TIMEOUT_TIME)
-        self.con_session = aiohttp.ClientSession(timeout=timeout)
-      self.websocket_connect_object = await self.con_session.ws_connect("/".join([self.system_cache_vault.gateway.gateway_url, self.URL_GATEWAY_QUERY]), proxy=self.system_cache_vault.proxy)
-      await self.__task_runner()
-      self.logger.info(f"connected.")
-
+      if self.proxy is None:
+        self.ws_connection = await self.session.ws_connect(url)
+      else:
+        self.ws_connection = await self.session.ws_connect(url, proxy=self.proxy)
+      await self.run_base_task()
+      self.logger.info("websocket connection succesfull")
     except asyncio.TimeoutError:
-      self.logger.error(f"Websocket connection timeout | time: {self.__WEBSOCKET_CONNECT_TIMEOUT_TIME}s")
+      self.logger.error(f"connection timeout")
       return False
-    except ClientConnectorDNSError as e:
-      self.logger.error(f"connection error | DNS error | reason: {str(e)}")
+    except aiohttp.ClientConnectorDNSError as e:
+      self.logger.error(f"DNS error | reason: {str(e)}")
       return False
     except Exception as e:
-      self.logger.exception(f"Failed connect websocket | reason: {str(e)}")
+      self.logger.exception(f"connection error (exception) | reason: {str(e)}")
       return False
-    
     return True
-  
-  async def websocket_disconnect(self, code: int=1000, reason: str="system shutdown", only_task_stop: bool=False):
-    await self.__task_stopper()
-    await self.event_queue_dispatch.put(DispatchEventData("__LIB_CLOSE_WEBSOCKET", None))
-    if not only_task_stop:
-      self.logger.info(f"Websocket disconnect | code: {code}, reason: {reason}")
-      await self.websocket_connect_object.close(code=code, message=reason.encode("utf-8"))
 
-  async def session_close(self):
-    if self.con_session is not None:
-      await self.con_session.close()
+  async def disconnect(self, close_code: int=1000, close_reason: str="system shutdown") -> bool:
+    await self.stop_all_task()
+    if self.ws_connection is None:
+      self.logger.error("connection process was not performed")
+      return False
+    await self.ws_connection.close(code=close_code, message=close_reason.encode("utf-8"))
+    self.ws_connection = None
+    return True
 
-  async def __task_runner(self):
-    self.__task_sendrate_controller = asyncio.create_task(self.__worker_sendrate_controller())
-    self.__task_send_worker   = asyncio.create_task(self.__worker_send())
-    self.__task_recv_worker   = asyncio.create_task(self.__worker_recv())
-    self.__task_event_trigger = asyncio.create_task(self.__worker_event_trigger())
-    self.__task_heartbeat     = asyncio.create_task(self.__worker_heartbeat())
+  async def close_session(self) -> None:
+    if self.session is None: return
+    await self.session.close()
 
-  async def __task_stop_send_worker(self):
-    if self.__task_send_worker:
+  async def get_recv(self) -> RecvData:
+    data: dict = await self.recv_queue.get()
+    #self.logger.debug(data)
+    data_obj = RecvData(data)
+    if data_obj.op == self.heartbeat_ack_op:
+      self.heartbeat_received += 1
+    elif self.heartbeat_restart_op is not None and data_obj.op == self.heartbeat_restart_op:
+      await self.__stop_heartbeat()
+      await self.start_heartbeat(self.heartbeat_interval, self.heartbeat_ack_op, self.heartbeat_restart_op)
+    if not ((self.last_sequence is not None) and (data_obj.s is None)):
+      self.last_sequence = data_obj.s
+    self.recv_queue.task_done()
+    return data_obj
+
+  async def send(self, data: dict):
+    await self.send_queue.put(json.dumps(data))
+
+  async def run_base_task(self):
+    if self.__task_rate_controller is not None: raise WebsocketTaskError("task rate controller is already running")
+    if self.__task_recv is not None:            raise WebsocketTaskError("task receive worker is already running")
+    if self.__task_send is not None:            raise WebsocketTaskError("task send worker is already running")
+    self.__task_rate_controller = asyncio.create_task(self.__worker_sendrate_controller())
+    self.__task_recv = asyncio.create_task(self.__worker_recv())
+    self.__task_send = asyncio.create_task(self.__worker_send())
+
+  def add_additional_task(self, task: asyncio.Task, name: str):
+    self.additional_tasks[name] = task
+
+  async def stop_single_task(self, task: asyncio.Task|None, name: str):
+    if task:
       try:
-        self.__task_send_worker.cancel()
-        await self.__task_send_worker
+        task.cancel()
+        await task
       except asyncio.CancelledError:
         pass
       finally:
-        self.logger.info(f"Task stopped | name: worker=send")
+        self.logger.info(f"task stopped | {name}")
 
-  async def __task_stop_recv_worker(self):
-    if self.__task_recv_worker:
-      try:
-        self.__task_recv_worker.cancel()
-        await self.__task_recv_worker
-      except asyncio.CancelledError:
-        pass
-      finally:
-        self.logger.info(f"Task stopped | name: worker=recv")
+  async def stop_all_task(self):
+    for k, v in self.additional_tasks.items(): await self.stop_single_task(v, k)
+    self.additional_tasks = {}
+    await self.stop_single_task(self.__task_rate_controller, "rate controller")
+    await self.stop_single_task(self.__task_recv, "recv worker")
+    await self.stop_single_task(self.__task_send, "send worker")
+    self.__task_rate_controller = None
+    self.__task_recv = None
+    self.__task_send = None
+    await self.__stop_heartbeat()
 
-  async def __task_stop_sendrate_controller(self):
-    if self.__task_sendrate_controller:
-      try:
-        self.__task_sendrate_controller.cancel()
-        await self.__task_sendrate_controller
-      except asyncio.CancelledError:
-        pass
-      finally:
-        self.logger.info(f"Task stopped | name: worker=send_rate_controller")
-
-  async def __task_stop_event_trigger(self):
-    if self.__task_event_trigger:
-      try:
-        self.__task_event_trigger.cancel()
-        await self.__task_event_trigger
-      except asyncio.CancelledError:
-        pass
-      finally:
-        self.logger.info(f"Task stopped | name: worker=event_trigger")
-
-  async def __task_stop_heartbeat(self):
-    if self.__task_heartbeat:
-      try:
-        self.__task_heartbeat.cancel()
-        await self.__task_heartbeat
-      except asyncio.CancelledError:
-        pass
-      finally:
-        self.logger.info(f"Task stopped | name: worker=heartbeat")
-
-  async def __task_stopper(self):
-    await self.__task_stop_send_worker()
-    await self.__task_stop_recv_worker()
-    await self.__task_stop_sendrate_controller()
-    await self.__task_stop_event_trigger()
-    await self.__task_stop_heartbeat()
-
-  # # # # # # # # # # # # # # # # # # # # # # # # # #
-  # Worker
-  # # # # # # # # # # # # # # # # # # # # # # # # # #
-
-  # event send
-  async def __worker_send(self):
+##### SEND #####
+  async def __worker_send(self) -> None:
+    if self.ws_connection is None: raise WebsocketConnectionError("connection process was not performed")
+    self.logger.info(f"task started | send worker")
     try:
-      self.logger.info(f"Task started | name: worker=send")
       while True:
-        if self.bucket_send_event > 0:
-          self.bucket_send_event -= 1
-          send_data = await self.event_queue_send.get()
-          await self.websocket_connect_object.send_str(send_data)
-          self.event_queue_send.task_done()
+        if self.send_bucket > 0:
+          self.send_bucket -= 1
+          data = await self.send_queue.get()
+          await self.ws_connection.send_str(data)
+          self.send_queue.task_done()
         else:
-          await asyncio.sleep(0.2)
-
+          await asyncio.sleep(0.1)
     except asyncio.CancelledError:
       return
     except aiohttp.ClientConnectionResetError:
@@ -180,99 +190,70 @@ class WebsocketController:
       self.logger.exception(f"Application error | reason: {str(e)}")
       await self.exception_catcher.set_v(ExceptionCatcher2.STOP, 1000, "send worker error")
 
-  # event receive
-  async def __worker_recv(self):
-    try:
-      self.logger.info(f"Task started | name: worker=recv")
-      recv_buf = bytearray()
-      zlib_decompressor = zlib.decompressobj()
-      json_decompressor = json.JSONDecoder()
-      while True:
-        while True:
-          recv_raw = await self.websocket_connect_object.receive()
-          if recv_raw.type != aiohttp.WSMsgType.BINARY:
-            self.logger.warning(f"received non-binary data | type: {recv_raw.type}, code: {self.websocket_connect_object.close_code}, data: {recv_raw.data}")
-            await self.exception_catcher.set_v(ExceptionCatcher2.RECONNECT, 4000, "auto reconnection")
-            while True:
-              await asyncio.sleep(1)
-          recv_bin = recv_raw.data
-          if isinstance(recv_raw.data, bytes):
-            recv_buf.extend(recv_bin)
-            if len(recv_buf) >= 4 and recv_buf[-4:] == self.RECVED_CHECK_STRING:
-              json_raw = zlib_decompressor.decompress(recv_buf).decode("utf-8")
-              recv_buf.clear()
-              break
-        pos = 0
-        length = len(json_raw)
-        while pos < length:
-          json_data, index = json_decompressor.raw_decode(json_raw[pos:])
-          await self.event_queue_recv.put(json_data)
-          pos += index
-
-    except asyncio.CancelledError:
-      return
-    except Exception as e:
-      self.logger.exception(f"Application error | reason: {str(e)}")
-      await self.exception_catcher.set_v(ExceptionCatcher2.STOP, 1000, "recieve worker error")
-
-  # event trigger
-  async def __worker_event_trigger(self):
-    try:
-      self.logger.info(f"Task started | name: worker=event_trigger")
-      while True:
-        event_payload: dict = await self.event_queue_recv.get()
-        op = event_payload.get("op")
-        d  = event_payload.get("d")
-        t  = event_payload.get("t")
-        s  = event_payload.get("s")
-
-        self.logger.debug(f"received event | op: {op}, t: {t}, s: {s}")
-        last_seq = self.system_cache_vault.gateway.last_recv_seq
-        if not((last_seq is not None) and (s is None)):
-          self.system_cache_vault.gateway.last_recv_seq = s
-        if op in self.op_event_functions:
-          await self.op_event_functions[op](d=d, t=t)
-        else:
-          self.logger.error(f"unknown op code | number: {op}")
-
-    except asyncio.CancelledError:
-      return
-    except Exception as e:
-      self.logger.exception(f"Application error | reason: {str(e)}")
-      await self.exception_catcher.set_v(ExceptionCatcher2.STOP, 1000, "event trigger error")
-
-  # event send rate controller
   async def __worker_sendrate_controller(self):
+    self.logger.info(f"task started | rate controller")
+    self.send_bucket = 0
     try:
-      self.logger.info(f"Task started | name: worker=rate_controller")
       while True:
         await asyncio.sleep(0.5)
-        if self.bucket_send_event < self.RATELIMIT_GATEWAY_SEND_PER_MIN:
-          self.bucket_send_event += 1
+        if self.send_bucket < self.send_rate:
+          self.send_bucket += 1
     except asyncio.CancelledError:
       return
     except Exception as e:
       self.logger.exception(f"Application error | reason: {str(e)}")
       await self.exception_catcher.set_v(ExceptionCatcher2.STOP, 1000, "sendrate controller error")
+##### SEND #####
 
-  # heartbeat
-  async def __worker_heartbeat(self):
+##### RECEIVE #####
+  async def __worker_recv(self) -> None:
+    if self.ws_connection is None: raise WebsocketConnectionError("connection process was not performed")
+    self.logger.info(f"task started | recv worker")
+    decompressor = _Decompressor(self.recv_queue)
     try:
-      self.logger.info(f"Task started | name: worker=heartbeat")
-      self.system_cache_vault.gateway.heartbeat_recved = 0
-      self.system_cache_vault.gateway.heartbeat_sended = 0
       while True:
-        if self.system_cache_vault.gateway.heartbeat_interval == -1:
-          await asyncio.sleep(0.1)
-          continue
-        await asyncio.sleep(self.system_cache_vault.gateway.heartbeat_interval / 1000)
-        if self.system_cache_vault.gateway.heartbeat_recved == self.system_cache_vault.gateway.heartbeat_sended:
-          event = event_creators.Heartbeat(self.system_cache_vault.gateway.last_recv_seq)
-          await self.send(event.get())
-          self.system_cache_vault.gateway.heartbeat_sended += 1
+        recv_raw = await self.ws_connection.receive()
+        if self.compress:
+          st = await decompressor.decompress(recv_raw)
+          if st:
+            self.logger.warning(f"received non-binary data | type: {recv_raw.type}, code: {self.ws_connection.close_code}, data: {recv_raw.data}")
+            await self.exception_catcher.set_v(ExceptionCatcher2.RECONNECT, 4000, "received non-binary data")
+            while True:
+              await asyncio.sleep(1)
         else:
-          self.logger.error(f"counter error | send: {self.system_cache_vault.gateway.heartbeat_sended}, recv: {self.system_cache_vault.gateway.heartbeat_recved}")
-          await self.exception_catcher.set_v(self.exception_catcher.RECONNECT, 4000, "auto_reconnect")
+          await self.recv_queue.put(recv_raw.json())
+    except asyncio.CancelledError:
+      return
+    except Exception as e:
+      self.logger.exception(f"Application error | reason: {str(e)}")
+      await self.exception_catcher.set_v(ExceptionCatcher2.STOP, 1000, "recieve worker error")
+##### RECEIVE #####
+
+##### HEARTBEAT #####
+  async def start_heartbeat(self, interval_ms: int, ack_op: int, restart_op: int|None=None) -> None:
+    self.heartbeat_interval = interval_ms
+    self.heartbeat_ack_op = ack_op
+    self.heartbeat_restart_op = restart_op
+    self.__task_heartbeat = asyncio.create_task(self.__worker_heartbeat())
+
+  async def __stop_heartbeat(self):
+    await self.stop_single_task(self.__task_heartbeat, "heartbeat worker")
+    self.__task_heartbeat = None
+
+  async def __worker_heartbeat(self):
+    self.logger.info(f"task started | heartbeat worker, time: {self.heartbeat_interval}ms")
+    interval: float = self.heartbeat_interval/1000
+    self.heartbeat_sended = 0
+    self.heartbeat_received = 0
+    try:
+      while True:
+        await asyncio.sleep(interval)
+        if self.heartbeat_received == self.heartbeat_sended:
+          await self.send(self.get_heartbeat_data())
+          self.heartbeat_sended += 1
+        else:
+          self.logger.error(f"heartbeat error | send: {self.heartbeat_sended}, recv: {self.heartbeat_received}")
+          await self.exception_catcher.set_v(self.exception_catcher.RECONNECT, 4000, "heartbeat error")
     except asyncio.CancelledError:
       return
     except aiohttp.ClientConnectionResetError:
@@ -280,58 +261,4 @@ class WebsocketController:
     except Exception as e:
       self.logger.exception(f"Application error | reason: {str(e)}")
       await self.exception_catcher.set_v(ExceptionCatcher2.STOP, 1000, "heartbeat worker error")
-
-  # # # # # # # # # # # # # # # # # # # # # # # # # #
-
-  async def send(self, send_json: str):
-    await self.event_queue_send.put(send_json)
-
-  async def get_event_queue(self) -> DispatchEventData:
-    return await self.event_queue_dispatch.get()
-
-  # # # # # # # # # # # # # # # # # # # # # # # # # #
-  # op event task functions
-  # # # # # # # # # # # # # # # # # # # # # # # # # #
-
-  async def __op_event_dispatch(self, d, t):
-    await self.event_queue_dispatch.put(DispatchEventData(t, d))
-
-  async def __op_restart_heartbeat(self, d, t):
-    await self.__task_stop_heartbeat()
-    self.__task_heartbeat = asyncio.create_task(self.__worker_heartbeat())
-
-  async def __op_event_reconnect(self, d, t):
-    await self.exception_catcher.set_v(ExceptionCatcher2.RECONNECT, 4000, "received resume event (op: 7)")
-
-  async def __op_event_invalid_session(self, d, t):
-    can_resume = d
-    if can_resume:
-      await self.exception_catcher.set_v(ExceptionCatcher2.RECONNECT, 4000, "received invalid session (op: 9, d: true)")
-    else:
-      await self.exception_catcher.set_v(ExceptionCatcher2.RESTART, 1000, "received invalid session (op: 9, d: false)")
-
-  async def __op_event_hello(self, d, t):
-    interval = d.get("heartbeat_interval")
-    self.logger.debug(f"set heartbeat interval: {interval}")
-    self.system_cache_vault.gateway.heartbeat_interval = interval
-
-    # first connection
-    if self.system_cache_vault.resume.reconnect_gateway_url == "":
-      event = event_creators.Identify(self.system_cache_vault.bot_token, self.system_cache_vault.bot_intents, self.system_cache_vault.os_type)
-      if self.system_cache_vault.compress is not None:
-        event.set_compress(self.system_cache_vault.compress)
-      if self.system_cache_vault.large_threshold is not None:
-        event.set_large_threshold(self.system_cache_vault.large_threshold)
-      if self.system_cache_vault.shard is not None:
-        event.set_shard(self.system_cache_vault.shard)
-      if self.system_cache_vault.presence is not None:
-        event.set_presence(self.system_cache_vault.presence)
-      await self.send(event.get())
-
-    # reconnection
-    else:
-      event = event_creators.Resume(self.system_cache_vault.bot_token, self.system_cache_vault.resume.session_id, self.system_cache_vault.gateway.last_recv_seq)
-      await self.send(event.get())
-
-  async def __op_event_heartbeat_ack(self, d, t):
-    self.system_cache_vault.gateway.heartbeat_recved += 1
+##### HEARTBEAT #####

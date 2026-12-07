@@ -6,16 +6,16 @@ from discord_lib2.cache.data.guild import Guild
 from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.cache.system.system import SystemCacheVault
 from discord_lib2.handler.cache_update.base_class import HTTPcontroller, CacheUpdateBase
-from discord_lib2.network.gateway.websocket import WebsocketController
+from discord_lib2.network.gateway.event_controller import EventGatewayController
 
 from discord_lib2.objects.gateway import request_payload
 from discord_lib2.objects.types import snowflake
 
 class CacheConnection(CacheUpdateBase):
-  def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, data_cache: DataCacheVault, http_controller: HTTPcontroller, system_cache: SystemCacheVault, gateway_controller: WebsocketController) -> None:
+  def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, data_cache: DataCacheVault, http_controller: HTTPcontroller, system_cache: SystemCacheVault, event_controller: EventGatewayController) -> None:
     super().__init__(logger, exception_catcher, data_cache, http_controller)
     self.system_cache = system_cache
-    self.gateway = gateway_controller
+    self.gateway = event_controller
     self.event_functions = {
       "READY"   : self.ready,
       "RESUMED" : self.resumed,

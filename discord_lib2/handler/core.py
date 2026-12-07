@@ -8,7 +8,7 @@ from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.cache.system.system import SystemCacheVault
 from discord_lib2.network.http_request.http import HttpRequestController
 from discord_lib2.network.http_request.request_loader import RequestLoader
-from discord_lib2.network.gateway.websocket import WebsocketController
+from discord_lib2.network.gateway.event_controller import EventGatewayController
 
 # cache update
 from discord_lib2.handler.cache_update.base_class import HTTPcontroller
@@ -45,7 +45,7 @@ class EventHandlerCore:
       system_cache: SystemCacheVault,
       http_controller: HttpRequestController,
       http_loader: RequestLoader,
-      gateway_controller: WebsocketController,
+      event_controller: EventGatewayController,
       user_event_resources: UserEventResources,
       appcom_resources: ApplicationCommandResources,
       appcom_datas: dict,
@@ -56,9 +56,9 @@ class EventHandlerCore:
     self.data_cache = data_cache
     self.system_cache = system_cache
     self.httpapi = HTTPcontroller(http_controller, http_loader)
-    self.gateway_controller = gateway_controller
+    self.event_controller = event_controller
     self.appcom_resources = appcom_resources
-    self.dispatcher = EventDispatcher(logger.get_child("Handler.Dispatcher"), exception_catcher, gateway_controller)
+    self.dispatcher = EventDispatcher(logger.get_child("Handler.Dispatcher"), exception_catcher, event_controller)
     self.global_appcoms: dict[str, GlobalApplicationCommand] = appcom_datas["globals"]
     self.guild_appcoms: dict[str, dict[str, GuildApplicationCommand]] = appcom_datas["guilds"]
 
@@ -71,13 +71,13 @@ class EventHandlerCore:
   def __regist_cache_functions(self):
     cache_updator_logger = self.__gen_child_logger("Cache")
     # cache_update/connection
-    self.dispatcher.regist_cache_functions(CacheConnection(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache, self.gateway_controller).get_functions())
+    self.dispatcher.regist_cache_functions(CacheConnection(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache, self.event_controller).get_functions())
     # cache_update/auto_moderation
     self.dispatcher.regist_cache_functions(CacheAutoModeration(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
     # cache_update/channels
     self.dispatcher.regist_cache_functions(CacheChannels(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache).get_functions())
     # cache_update/guild
-    self.dispatcher.regist_cache_functions(CacheGuild(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache, self.gateway_controller).get_functions())
+    self.dispatcher.regist_cache_functions(CacheGuild(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache).get_functions())
     # cache_update/integration
     self.dispatcher.regist_cache_functions(CacheIntegration(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
     # cache_update/invite

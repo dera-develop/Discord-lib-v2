@@ -22,10 +22,10 @@ class ReStartConnection(Exception):
     self.close_reason = close_reason
 
 class ExceptionInformation:
-  def __init__(self, name: str, code: int, reason: str) -> None:
+  def __init__(self, name: str, code: int, log: str) -> None:
     self.name = name
     self.close_code = code
-    self.reason = reason
+    self.log = log
 
 class ExceptionCatcher2:
   RECONNECT: ClassVar[str] = "reconnect"
@@ -45,8 +45,8 @@ class ExceptionCatcher2:
     while not self.exception_queue.empty():
       self.exception_queue.get_nowait()
 
-  async def set_v(self, name: str, close_code: int, close_reason: str):
-    data = ExceptionInformation(name, close_code, close_reason)
+  async def set_v(self, name: str, close_code: int, log: str):
+    data = ExceptionInformation(name, close_code, log)
     await self.exception_queue.put(data)
 
   def get_v(self):
@@ -54,11 +54,11 @@ class ExceptionCatcher2:
       data = self.exception_queue.get_nowait()
     except asyncio.QueueEmpty:
       return
-    self.logger.warning(f"catched exception | code: {data.close_code}, reason: {data.reason}")
+    self.logger.warning(f"catched exception | code: {data.close_code}, reason: {data.log}")
     self.exception_funcs[data.name](data.close_code)
 
   def __stop_exception(self, close_code: int):
-    raise StopConnection(close_code=close_code)
+    raise StopConnection(close_code)
 
   def __reconnect_exception(self, close_code: int):
     raise ReConnection(close_code)

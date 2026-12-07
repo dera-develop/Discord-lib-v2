@@ -1,5 +1,3 @@
-from discord_lib2.network.gateway.structure_creator import Presence
-
 from discord_lib2.cache.system.resume import Resume
 from discord_lib2.cache.system.gateway import Gateway
 from discord_lib2.cache.system.channel_index import ChannelIndex
@@ -11,7 +9,6 @@ class SystemCacheVault:
   shard: list[int] | None = None
   large_threshold: int | None = None
   compress: bool | None = None
-  presence: Presence | None = None
   proxy: str | None=None
 
   resume  = Resume()

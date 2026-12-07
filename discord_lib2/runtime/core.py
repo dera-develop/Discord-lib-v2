@@ -11,7 +11,7 @@ from discord_lib2.objects.http_request.user_request import HttpRequest
 from discord_lib2.network.http_request.http import HttpRequestController
 from discord_lib2.network.http_request.request_loader import RequestLoader
 from discord_lib2.network.http_request.http import RequestFailedError
-from discord_lib2.network.gateway.websocket import WebsocketController
+from discord_lib2.network.gateway.event_controller import EventGatewayController
 from discord_lib2.command.application_command import GuildApplicationCommand, GlobalApplicationCommand
 
 # new handler
@@ -85,10 +85,10 @@ class Runtime:
       self.system_cache_vault,
       logger_master
     )
-    self.gateway_controller = WebsocketController(
+    self.gateway_controller = EventGatewayController(
       logger_master,
-      self.system_cache_vault,
-      self.exception_catcher
+      self.exception_catcher,
+      self.system_cache_vault
     )
     user_event_resources = UserEventResources(
       GatewayRequest(self.gateway_controller),
@@ -161,7 +161,7 @@ class Runtime:
 
   async def __session(self):
     await self.exception_catcher.reset_queue()
-    gw_con_st = await self.gateway_controller.websocket_connect()
+    gw_con_st = await self.gateway_controller.connect()
     if not gw_con_st:
       raise FailedGatewayConnectionError("failed connection")
     try:
@@ -170,17 +170,17 @@ class Runtime:
         self.exception_catcher.get_v()
         await asyncio.sleep(0.1)
     except StopConnection as e:
-      await self.gateway_controller.websocket_disconnect(code=e.close_code, reason=e.close_reason)
+      await self.gateway_controller.disconnect(code=e.close_code, reason=e.close_reason)
       raise StopGatewayConnectionError(False, "system shutdown")
     except ReConnection as e:
       if self.bootcycle == 0:
-        await self.gateway_controller.websocket_disconnect(code=1000, reason="auto shutdown")
+        await self.gateway_controller.disconnect(code=1000, reason="auto shutdown")
         raise StopGatewayConnectionError(False, "remaining reconnection attempts is 0, system shtdown")
       else:
-        await self.gateway_controller.websocket_disconnect(code=e.close_code, reason=e.close_reason)
+        await self.gateway_controller.disconnect(code=e.close_code, reason=e.close_reason)
         raise StopGatewayConnectionError(True, "system reconnection")
     except ReStartConnection as e:
-      await self.gateway_controller.websocket_disconnect(code=e.close_code, reason=e.close_reason)
+      await self.gateway_controller.disconnect(code=e.close_code, reason=e.close_reason)
       if self.bootcycle == 0:
         raise StopGatewayConnectionError(False, "remaining reconnection attempts is 0, system shtdown")
       else:
@@ -188,10 +188,10 @@ class Runtime:
         self.system_cache_vault.resume.session_id = ""
         raise StopGatewayConnectionError(True, "system reconnection")
     except asyncio.CancelledError:
-      await self.gateway_controller.websocket_disconnect(code=1000, reason="auto shutdown")
+      await self.gateway_controller.disconnect(code=1000, reason="auto shutdown")
       raise
     except Exception as e:
-      await self.gateway_controller.websocket_disconnect(code=1000, reason="auto shutdown")
+      await self.gateway_controller.disconnect(code=1000, reason="auto shutdown")
       raise
 
   async def __connection_loop(self):
@@ -217,6 +217,7 @@ class Runtime:
           self.logger.error(f"gateway connection failed count: 10, system shutdown")
           break
         wait_count += 1
+        self.logger.error("failed connection websocket")
         self.logger.info(f"waiting... ({wait_time}s)")
         await asyncio.sleep(wait_time)
         wait_time *= 2
