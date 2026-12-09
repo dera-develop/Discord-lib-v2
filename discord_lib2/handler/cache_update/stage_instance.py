@@ -3,14 +3,13 @@ from typing import Any
 
 from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.handler.cache_update.base_class import CacheUpdateBase, HTTPcontroller
-from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
 
 from discord_lib2.cache.data import guild as DataGuildCache
 from discord_lib2.objects.types import snowflake
 
 class CacheStageInstance(CacheUpdateBase):
-  def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, data_cache: DataCacheVault, http_controller: HTTPcontroller) -> None:
-    super().__init__(logger, exception_catcher, data_cache, http_controller)
+  def __init__(self, logger: Logger, data_cache: DataCacheVault, http_controller: HTTPcontroller) -> None:
+    super().__init__(logger, data_cache, http_controller)
     self.event_functions = {
       "STAGE_INSTANCE_CREATE": self.stage_instance_create,
       "STAGE_INSTANCE_UPDATE": self.stage_instance_update,

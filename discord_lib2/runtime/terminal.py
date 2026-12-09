@@ -4,7 +4,7 @@ import asyncio
 from aioconsole import ainput
 
 from discord_lib2.logger import Logger as MLogger
-from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
+from discord_lib2.runtime.exception_catcher import ExceptionCatcher
 from discord_lib2.command.terminal_command import TerminalCommand
 from discord_lib2.objects.resources import UserTerminalCommandResources
 from discord_lib2.objects.gateway.user_request import GatewayRequest
@@ -56,10 +56,10 @@ class TerminalListener:
 ##########################################################################
 
 class TerminalRT:
-  def __init__(self, logger: MLogger, exception_catcher: ExceptionCatcher2, utcs: TerminalCommand) -> None:
+  def __init__(self, logger: MLogger, runtime_exc_c: ExceptionCatcher, utcs: TerminalCommand) -> None:
     self.logger = logger.get_child("Terminal")
     self.terminal_listener = TerminalListener(self.logger)
-    self.exception_catcher = exception_catcher
+    self.runtime_exc_c = runtime_exc_c
     self.utcs = utcs          # uesr terminal commands
 
     # default terminal commands
@@ -76,7 +76,7 @@ class TerminalRT:
     await self.terminal_listener.stop()
 
   def gen_resources(self, gr: GatewayRequest, hr: HttpRequest, dc: DataCacheVault) -> None:
-    self.utcr = UserTerminalCommandResources(gr, hr, dc, self.logger, self.exception_catcher)
+    self.utcr = UserTerminalCommandResources(gr, hr, dc, self.logger, self.runtime_exc_c)
 
   async def tc_execution(self) -> None:
     try:
@@ -97,10 +97,10 @@ class TerminalRT:
       self.logger.exception(f"Command execution error | reason: {str(e)}")
 
   async def dtc_stop(self, args: list[str]):
-    await self.exception_catcher.set_v(self.exception_catcher.STOP, 1000, "user shutdown")
+    await self.runtime_exc_c.set_v(self.runtime_exc_c.STOP, "user shutdown")
 
   async def dtc_reconnect(self, args: list[str]):
-    await self.exception_catcher.set_v(self.exception_catcher.RECONNECT, 4000, "user reconnection")
+    await self.runtime_exc_c.set_v(self.runtime_exc_c.RECONNECT, "user reconnection")
 
   async def dtc_list(self, args: list[str]):
     self.logger.info("==================")

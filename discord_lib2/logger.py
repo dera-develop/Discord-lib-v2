@@ -4,12 +4,13 @@ import queue
 from logging.handlers import QueueHandler, QueueListener
 from datetime import datetime
 
+LOGGER_MASTER_NAME = "DLv2"
+
 class Logger:
   LOG_DEFAULTFORMATTER = logging.Formatter("%(asctime)s[%(name)s][%(levelname)s] %(message)s")
-  LOG_PARENT_NAME = "BotLib"
 
   def __init__(self):
-    self.logger = logging.getLogger(self.LOG_PARENT_NAME)
+    self.logger = logging.getLogger(LOGGER_MASTER_NAME)
     self.logger.setLevel(logging.DEBUG)
 
     self.logger.addHandler(logging.NullHandler())
@@ -17,7 +18,7 @@ class Logger:
     self.__listener = None
   
   def get_child(self, name: str):
-    return logging.getLogger(f"{self.LOG_PARENT_NAME}.{name}")
+    return logging.getLogger(f"{LOGGER_MASTER_NAME}.{name}")
   
   def create_default_handler(self, log_directory: str):
     if not os.path.exists(log_directory):

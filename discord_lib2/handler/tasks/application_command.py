@@ -6,7 +6,6 @@ from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.cache.system.system import SystemCacheVault
 from discord_lib2.handler.cache_update.base_class import HTTPcontroller
 from discord_lib2.handler.tasks.base_class import TaskBaseClass
-from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
 from discord_lib2.objects.resources import ApplicationCommandResources
 
 from discord_lib2.command.appcom_updator import update_appcom
@@ -18,8 +17,8 @@ from discord_lib2.objects.http_request.body import b_interaction
 from discord_lib2.objects.types import snowflake
 
 class TaskApplicationCommand(TaskBaseClass):
-  def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, data_cache: DataCacheVault, http_controller: HTTPcontroller, system_cache: SystemCacheVault, appcom_resources: ApplicationCommandResources, guild_appcoms: dict[str, dict[str, GuildApplicationCommand]], global_appcoms: dict[str, GlobalApplicationCommand]) -> None:
-    super().__init__(logger, exception_catcher, data_cache, http_controller)
+  def __init__(self, logger: Logger, data_cache: DataCacheVault, http_controller: HTTPcontroller, system_cache: SystemCacheVault, appcom_resources: ApplicationCommandResources, guild_appcoms: dict[str, dict[str, GuildApplicationCommand]], global_appcoms: dict[str, GlobalApplicationCommand]) -> None:
+    super().__init__(logger, data_cache, http_controller)
     self.system_cache = system_cache
     self.appcom_resources = appcom_resources
     self.guild_appcoms = guild_appcoms

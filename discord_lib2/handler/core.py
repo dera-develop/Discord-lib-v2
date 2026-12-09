@@ -1,14 +1,14 @@
 from logging import Logger
+from typing import Callable, Awaitable
 
 from discord_lib2.logger import Logger as MLogger
 
 from discord_lib2.handler.dispatcher import EventDispatcher
-from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
 from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.cache.system.system import SystemCacheVault
 from discord_lib2.network.http_request.http import HttpRequestController
 from discord_lib2.network.http_request.request_loader import RequestLoader
-from discord_lib2.network.gateway.event_controller import EventGatewayController
+from discord_lib2.network.gateway.event_gateway import EventGateway
 
 # cache update
 from discord_lib2.handler.cache_update.base_class import HTTPcontroller
@@ -40,25 +40,23 @@ class EventHandlerCore:
   def __init__(
       self,
       logger: MLogger,
-      exception_catcher: ExceptionCatcher2,
       data_cache: DataCacheVault,
       system_cache: SystemCacheVault,
       http_controller: HttpRequestController,
       http_loader: RequestLoader,
-      event_controller: EventGatewayController,
+      event_ws_connection: EventGateway,
       user_event_resources: UserEventResources,
       appcom_resources: ApplicationCommandResources,
       appcom_datas: dict,
       user_event: GatewayEvent
   ) -> None:
     self.logger = logger
-    self.exception_catcher = exception_catcher
     self.data_cache = data_cache
     self.system_cache = system_cache
     self.httpapi = HTTPcontroller(http_controller, http_loader)
-    self.event_controller = event_controller
     self.appcom_resources = appcom_resources
-    self.dispatcher = EventDispatcher(logger.get_child("Handler.Dispatcher"), exception_catcher, event_controller)
+    self.event_ws_con = event_ws_connection
+    self.dispatcher = EventDispatcher(logger.get_child("Handler.Dispatcher"), event_ws_connection.get_dispatch_data)
     self.global_appcoms: dict[str, GlobalApplicationCommand] = appcom_datas["globals"]
     self.guild_appcoms: dict[str, dict[str, GuildApplicationCommand]] = appcom_datas["guilds"]
 
@@ -71,36 +69,35 @@ class EventHandlerCore:
   def __regist_cache_functions(self):
     cache_updator_logger = self.__gen_child_logger("Cache")
     # cache_update/connection
-    self.dispatcher.regist_cache_functions(CacheConnection(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache, self.event_controller).get_functions())
+    self.dispatcher.regist_cache_functions(CacheConnection(cache_updator_logger, self.data_cache, self.httpapi, self.system_cache, self.event_ws_con).get_functions())
     # cache_update/auto_moderation
-    self.dispatcher.regist_cache_functions(CacheAutoModeration(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
+    self.dispatcher.regist_cache_functions(CacheAutoModeration(cache_updator_logger, self.data_cache, self.httpapi).get_functions())
     # cache_update/channels
-    self.dispatcher.regist_cache_functions(CacheChannels(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache).get_functions())
+    self.dispatcher.regist_cache_functions(CacheChannels(cache_updator_logger, self.data_cache, self.httpapi, self.system_cache).get_functions())
     # cache_update/guild
-    self.dispatcher.regist_cache_functions(CacheGuild(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache).get_functions())
+    self.dispatcher.regist_cache_functions(CacheGuild(cache_updator_logger, self.data_cache, self.httpapi, self.system_cache).get_functions())
     # cache_update/integration
-    self.dispatcher.regist_cache_functions(CacheIntegration(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
+    self.dispatcher.regist_cache_functions(CacheIntegration(cache_updator_logger, self.data_cache, self.httpapi).get_functions())
     # cache_update/invite
-    self.dispatcher.regist_cache_functions(CacheInvite(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache).get_functions())
+    self.dispatcher.regist_cache_functions(CacheInvite(cache_updator_logger, self.data_cache, self.httpapi, self.system_cache).get_functions())
     # cache_update/message
-    self.dispatcher.regist_cache_functions(CacheMessage(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
+    self.dispatcher.regist_cache_functions(CacheMessage(cache_updator_logger, self.data_cache, self.httpapi).get_functions())
     # cache_update/voice
-    self.dispatcher.regist_cache_functions(CacheVoice(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi, self.system_cache).get_functions())
+    self.dispatcher.regist_cache_functions(CacheVoice(cache_updator_logger, self.data_cache, self.httpapi, self.system_cache).get_functions())
     # cache_update/webhook
-    self.dispatcher.regist_cache_functions(CacheWebhook(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
+    self.dispatcher.regist_cache_functions(CacheWebhook(cache_updator_logger, self.data_cache, self.httpapi).get_functions())
     # cache_update/interaction
-    self.dispatcher.regist_cache_functions(CacheInteraction(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
+    self.dispatcher.regist_cache_functions(CacheInteraction(cache_updator_logger, self.data_cache, self.httpapi).get_functions())
     # cache_update/stage_instance
-    self.dispatcher.regist_cache_functions(CacheStageInstance(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
+    self.dispatcher.regist_cache_functions(CacheStageInstance(cache_updator_logger, self.data_cache, self.httpapi).get_functions())
     # cache_update/subscription
-    self.dispatcher.regist_cache_functions(CacheSubscription(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
+    self.dispatcher.regist_cache_functions(CacheSubscription(cache_updator_logger, self.data_cache, self.httpapi).get_functions())
     # cache_update/poll
-    self.dispatcher.regist_cache_functions(CachePoll(cache_updator_logger, self.exception_catcher, self.data_cache, self.httpapi).get_functions())
+    self.dispatcher.regist_cache_functions(CachePoll(cache_updator_logger, self.data_cache, self.httpapi).get_functions())
 
   def __regist_lib_task_functions(self):
     self.dispatcher.regist_lib_task_functions(TaskApplicationCommand(
       self.__gen_child_logger("Task.Appcom"),
-      self.exception_catcher,
       self.data_cache,
       self.httpapi,
       self.system_cache,

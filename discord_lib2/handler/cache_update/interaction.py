@@ -3,11 +3,10 @@ from typing import Any
 
 from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.handler.cache_update.base_class import CacheUpdateBase, HTTPcontroller
-from discord_lib2.runtime.exception_catcher import ExceptionCatcher2
 
 class CacheInteraction(CacheUpdateBase):
-  def __init__(self, logger: Logger, exception_catcher: ExceptionCatcher2, data_cache: DataCacheVault, http_controller: HTTPcontroller) -> None:
-    super().__init__(logger, exception_catcher, data_cache, http_controller)
+  def __init__(self, logger: Logger, data_cache: DataCacheVault, http_controller: HTTPcontroller) -> None:
+    super().__init__(logger, data_cache, http_controller)
     self.event_functions = {
       "INTERACTION_CREATE": self.interaction_create
     }

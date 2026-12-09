@@ -140,9 +140,9 @@ class Bot:
   def add_application_command(self, command_object: GlobalApplicationCommand | GuildApplicationCommand, target_guild: str=""):
     self.__application_command_register.add_command(command_object, target_guild)
 
-  def boot(self, event: GatewayEvent, logger: Logger, terminal_command: TerminalCommand | None=None, bootcycle: int=-1, proxy: str | None=None):
+  def boot(self, event: GatewayEvent, logger: Logger, terminal_command: TerminalCommand | None=None, proxy: str | None=None):
     self.__calc_bot_intent()
     if terminal_command is None:
       terminal_command = TerminalCommand()
-    __runtime = Runtime(self.bot_token, self.bot_intent, self.os_type, logger, bootcycle, event, terminal_command, self.__application_command_register.get_appcoms(), proxy)
+    __runtime = Runtime(logger, self.bot_token, self.bot_intent, event, terminal_command, self.__application_command_register.get_appcoms(), proxy)
     asyncio.run(__runtime.boot())
