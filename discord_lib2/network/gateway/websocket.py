@@ -73,6 +73,8 @@ class WebsocketController:
     self.last_sequence: int|None = None
 
   async def connect(self, session: aiohttp.ClientSession, url: str, proxy: str|None) -> bool:
+    self.send_queue = asyncio.Queue()
+    self.recv_queue = asyncio.Queue()
     self.logger.info(f"try connection | target: {url}")
     if self.ws_connection is not None:
       self.logger.error(f"already connected | try reconnection")
@@ -150,7 +152,6 @@ class WebsocketController:
   async def __worker_send(self) -> None:
     if self.ws_connection is None: raise WebsocketConnectionError("connection process was not performed")
     self.logger.info(f"task started | send worker")
-    self.send_queue = asyncio.Queue()
     try:
       while True:
         if self.send_bucket > 0:
@@ -187,7 +188,6 @@ class WebsocketController:
   async def __worker_recv(self) -> None:
     if self.ws_connection is None: raise WebsocketConnectionError("connection process was not performed")
     self.logger.info(f"task started | recv worker")
-    self.recv_queue = asyncio.Queue()
     decompressor = _Decompressor(self.recv_queue)
     try:
       while True:

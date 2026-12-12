@@ -1110,6 +1110,19 @@ class AutoModerationRule:
   exempt_channels: list[snowflake]
 
 @dataclass
+class Subscription:
+  id: snowflake
+  user_id: snowflake
+  sku_ids: list[snowflake]
+  entitlement_ids: list[snowflake]
+  renewal_sku_ids: list[snowflake] | None
+  current_period_start: ISO8601timestamp
+  current_period_end: ISO8601timestamp
+  status: int
+  canceled_at: ISO8601timestamp | None
+  country: str | None=None
+
+@dataclass
 class AutoModerationActionExecution:
   guild_id: snowflake
   action: AutoModerationRule.Action

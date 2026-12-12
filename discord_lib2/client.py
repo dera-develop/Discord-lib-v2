@@ -48,13 +48,13 @@ class ApplicationCommandRegister:
 
   def __regist(self, command_obj: GuildApplicationCommand|GlobalApplicationCommand, target_guild: str):
     if isinstance(command_obj, GuildApplicationCommand):
-      if target_guild not in self.ac_guilds:
-        self.ac_guilds[target_guild] = {}
       self.ac_guilds[target_guild][command_obj.name] = command_obj
     else:
       self.ac_globals[command_obj.name] = command_obj
 
   def add_command(self, command_obj: GuildApplicationCommand|GlobalApplicationCommand, target_guild: str):
+    if target_guild not in self.ac_guilds:
+      self.ac_guilds[target_guild] = {}
     self.__type_check(command_obj, target_guild)
     self.__dumplicate_check(command_obj.name, target_guild)
     self.__regist(command_obj, target_guild)

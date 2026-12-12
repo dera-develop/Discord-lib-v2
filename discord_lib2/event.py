@@ -232,6 +232,16 @@ class GatewayEvent:
   async def stage_instance_delete(self, resources: UserEventResources, stage_instance_object: recv_event_object.StageInstance):
     pass
 
+  # subscription
+  async def subscription_create(self, resources: UserEventResources, subscription: recv_event_object.Subscription):
+    pass
+  
+  async def subscription_update(self, resources: UserEventResources, subscription: recv_event_object.Subscription):
+    pass
+  
+  async def subscription_delete(self, resources: UserEventResources, subscription: recv_event_object.Subscription):
+    pass
+
   # poll
   async def message_poll_vote_add(self, resources: UserEventResources, message_poll_vote_object: recv_event_object.MessagePollVote):
     pass

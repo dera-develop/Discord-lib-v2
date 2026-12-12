@@ -408,6 +408,22 @@ class UserEventTrigger:
     if obj is None: return
     await self.user_event.stage_instance_delete(self.resources, obj)
 
+  # subscription
+  async def subscription_create(self, event_data: dict[str, Any]):
+    obj = self.load_object(recv_event_object.Subscription, event_data)
+    if obj is None: return
+    await self.user_event.subscription_create(self.resources, obj)
+    
+  async def subscription_update(self, event_data: dict[str, Any]):
+    obj = self.load_object(recv_event_object.Subscription, event_data)
+    if obj is None: return
+    await self.user_event.subscription_update(self.resources, obj)
+    
+  async def subscription_delete(self, event_data: dict[str, Any]):
+    obj = self.load_object(recv_event_object.Subscription, event_data)
+    if obj is None: return
+    await self.user_event.subscription_delete(self.resources, obj)
+
   # poll
   async def message_poll_vote_add(self, event_data: dict[str, Any]):
     obj = self.load_object(recv_event_object.MessagePollVote, event_data)

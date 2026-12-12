@@ -1,9 +1,8 @@
 from logging import Logger
-from typing import Callable, Awaitable
 
 from discord_lib2.logger import Logger as MLogger
 
-from discord_lib2.handler.dispatcher import EventDispatcher
+from .dispatcher import EventDispatcher
 from discord_lib2.cache.data.core import DataCacheVault
 from discord_lib2.cache.system.system import SystemCacheVault
 from discord_lib2.network.http_request.http import HttpRequestController
@@ -11,28 +10,28 @@ from discord_lib2.network.http_request.request_loader import RequestLoader
 from discord_lib2.network.gateway.event_gateway import EventGateway
 
 # cache update
-from discord_lib2.handler.cache_update.base_class import HTTPcontroller
-from discord_lib2.handler.cache_update.connection import CacheConnection
-from discord_lib2.handler.cache_update.auto_moderation import CacheAutoModeration
-from discord_lib2.handler.cache_update.channels import CacheChannels
-from discord_lib2.handler.cache_update.guild import CacheGuild
-from discord_lib2.handler.cache_update.integration import CacheIntegration
-from discord_lib2.handler.cache_update.invite import CacheInvite
-from discord_lib2.handler.cache_update.message import CacheMessage
-from discord_lib2.handler.cache_update.voice import CacheVoice
-from discord_lib2.handler.cache_update.webhook import CacheWebhook
-from discord_lib2.handler.cache_update.interaction import CacheInteraction
-from discord_lib2.handler.cache_update.stage_instance import CacheStageInstance
-from discord_lib2.handler.cache_update.subscription import CacheSubscription
-from discord_lib2.handler.cache_update.poll import CachePoll
+from .cache_update.base_class import HTTPcontroller
+from .cache_update.connection import CacheConnection
+from .cache_update.auto_moderation import CacheAutoModeration
+from .cache_update.channels import CacheChannels
+from .cache_update.guild import CacheGuild
+from .cache_update.integration import CacheIntegration
+from .cache_update.invite import CacheInvite
+from .cache_update.message import CacheMessage
+from .cache_update.voice import CacheVoice
+from .cache_update.webhook import CacheWebhook
+from .cache_update.interaction import CacheInteraction
+from .cache_update.stage_instance import CacheStageInstance
+from .cache_update.subscription import CacheSubscription
+from .cache_update.poll import CachePoll
 
 # application command
 from discord_lib2.objects.resources import ApplicationCommandResources
 from discord_lib2.command.application_command import GuildApplicationCommand, GlobalApplicationCommand
-from discord_lib2.handler.tasks.application_command import TaskApplicationCommand
+from .tasks.application_command import TaskApplicationCommand
 
 # user event
-from discord_lib2.handler.user_event import UserEventTrigger
+from .user_event import UserEventTrigger
 from discord_lib2.event import GatewayEvent
 from discord_lib2.objects.resources import UserEventResources
 
@@ -56,7 +55,7 @@ class EventHandlerCore:
     self.httpapi = HTTPcontroller(http_controller, http_loader)
     self.appcom_resources = appcom_resources
     self.event_ws_con = event_ws_connection
-    self.dispatcher = EventDispatcher(logger.get_child("Handler.Dispatcher"), event_ws_connection.get_dispatch_data)
+    self.dispatcher = EventDispatcher(event_ws_connection.get_dispatch_data, system_cache.channel_index)
     self.global_appcoms: dict[str, GlobalApplicationCommand] = appcom_datas["globals"]
     self.guild_appcoms: dict[str, dict[str, GuildApplicationCommand]] = appcom_datas["guilds"]
 
@@ -64,10 +63,10 @@ class EventHandlerCore:
     self.__regist_functions()
 
   def __gen_child_logger(self, child_name: str) -> Logger:
-    return self.logger.get_child(f"Handler.{child_name}")
+    return self.logger.get_child(f"handler.{child_name}")
 
   def __regist_cache_functions(self):
-    cache_updator_logger = self.__gen_child_logger("Cache")
+    cache_updator_logger = self.__gen_child_logger("cache")
     # cache_update/connection
     self.dispatcher.regist_cache_functions(CacheConnection(cache_updator_logger, self.data_cache, self.httpapi, self.system_cache, self.event_ws_con).get_functions())
     # cache_update/auto_moderation
@@ -180,6 +179,9 @@ class EventHandlerCore:
       "STAGE_INSTANCE_CREATE": self.user_event_trigger.stage_instance_create,
       "STAGE_INSTANCE_UPDATE": self.user_event_trigger.stage_instance_update,
       "STAGE_INSTANCE_DELETE": self.user_event_trigger.stage_instance_delete,
+      "SUBSCRIPTION_CREATE": self.user_event_trigger.subscription_create,
+      "SUBSCRIPTION_UPDATE": self.user_event_trigger.subscription_update,
+      "SUBSCRIPTION_DELETE": self.user_event_trigger.subscription_delete,
       "MESSAGE_POLL_VOTE_ADD": self.user_event_trigger.message_poll_vote_add,
       "MESSAGE_POLL_VOTE_REMOVE": self.user_event_trigger.message_poll_vote_remove,
       "__LIB_CLOSE_WEBSOCKET": self.user_event_trigger.gateway_close_event
@@ -191,7 +193,7 @@ class EventHandlerCore:
     self.__regist_user_event_functions()
 
   async def start(self):
-    await self.dispatcher.start()
+    self.dispatcher.start()
 
   async def stop(self):
     await self.dispatcher.stop()
