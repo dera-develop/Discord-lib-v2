@@ -30,4 +30,5 @@ class CacheInvite(CacheUpdateBase):
     if guild_id is None:  return
     guild = self.data_cache.data.guilds[guild_id]
     super()._delete_cache_dict(guild.invites, unique_code)
-    self.system_cache.channel_index.delete(event_data["channel_id"])
+    if unique_code in guild.invites:
+      guild.invites.pop(unique_code)

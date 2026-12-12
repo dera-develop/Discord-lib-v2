@@ -244,7 +244,7 @@ class CreateMessage(__MessageBase):
   def format_check(self) -> None:
     format_checker(self.content, "content", 0, 2000)
     format_checker(self.nonce, "nonce", 0, 25)
-    format_checker(self.nonce, "embeds", 0, 10)
+    format_checker(self.embeds, "embeds", 0, 10)
     format_checker(self.sticker_ids, "sticker_ids", 0, 3)
     return super().format_check()
 

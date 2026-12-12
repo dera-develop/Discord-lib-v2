@@ -81,7 +81,7 @@ class Embed:
       description: str | None=None,
       flags: Literal[32, None]=None
   ) -> None:
-    self.__req_dict["image"] = self.__get_locals(locals())
+    self.__req_dict["thumbnail"] = self.__get_locals(locals())
 
   def set_video(
       self,

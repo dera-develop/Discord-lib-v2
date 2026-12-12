@@ -72,7 +72,6 @@ class UserTaskController:
     self.__tasks.pop(task_name)
     self.__logger.info(f"task deleted (ws task-manager) | {task_name!r}")
 
-
 class WebsocketSingleConnection:
   def __init__(self, logger_name: str, first_connection_target: str, op_to_tasks: dict[int, Callable], compress: bool, send_rate: int=120) -> None:
     self.logger = getLogger(f"{LOGGER_MASTER_NAME}.ws-connection.{logger_name}")

@@ -42,7 +42,7 @@ class UserEventTrigger:
   async def auto_moderation_rule_delete(self, event_data: dict[str, Any]):
     obj = self.load_object(recv_event_object.AutoModerationRule, event_data)
     if obj is None: return
-    await self.user_event.auto_moderation_rule_update(self.resources, obj)
+    await self.user_event.auto_moderation_rule_delete(self.resources, obj)
 
   async def auto_moderation_action_execution(self, event_data: dict[str, Any]):
     obj = self.load_object(recv_event_object.AutoModerationActionExecution, event_data)
