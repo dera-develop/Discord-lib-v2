@@ -73,8 +73,8 @@ class WebsocketController:
     self.last_sequence: int|None = None
 
   async def connect(self, session: aiohttp.ClientSession, url: str, proxy: str|None) -> bool:
-    self.send_queue = asyncio.Queue()
-    self.recv_queue = asyncio.Queue()
+    #self.send_queue = asyncio.Queue()
+    #self.recv_queue = asyncio.Queue()
     self.logger.info(f"try connection | target: {url}")
     if self.ws_connection is not None:
       self.logger.error(f"already connected | try reconnection")
