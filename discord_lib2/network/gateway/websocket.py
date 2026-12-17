@@ -66,15 +66,24 @@ class WebsocketController:
     self.__task_recv: asyncio.Task|None = None
     self.__task_send: asyncio.Task|None = None
 
-    self.additional_tasks: dict[str, asyncio.Task|None] = {}
-
     self.send_bucket = 0
 
     self.last_sequence: int|None = None
 
+  def __queue_reset(self):
+    while not self.send_queue.empty():
+      try:
+        self.send_queue.get_nowait()
+      except asyncio.QueueEmpty:
+        pass
+    while not self.recv_queue.empty():
+      try:
+        self.recv_queue.get_nowait()
+      except asyncio.QueueEmpty:
+        pass
+
   async def connect(self, session: aiohttp.ClientSession, url: str, proxy: str|None) -> bool:
-    #self.send_queue = asyncio.Queue()
-    #self.recv_queue = asyncio.Queue()
+    self.__queue_reset()
     self.logger.info(f"try connection | target: {url}")
     if self.ws_connection is not None:
       self.logger.error(f"already connected | try reconnection")
@@ -123,11 +132,6 @@ class WebsocketController:
     self.__task_recv = asyncio.create_task(self.__worker_recv())
     self.__task_send = asyncio.create_task(self.__worker_send())
 
-  def start_task(self, task_function: Callable, name: str):
-    if name in self.additional_tasks:
-      self.logger.error(f"task registory error | task")
-    self.additional_tasks[name] = asyncio.create_task(task_function())
-
   async def stop_single_task(self, task: asyncio.Task|None, name: str):
     if task:
       try:
@@ -139,8 +143,6 @@ class WebsocketController:
         self.logger.info(f"task stopped | {name}")
 
   async def stop_all_task(self):
-    for k, v in self.additional_tasks.items(): await self.stop_single_task(v, k)
-    self.additional_tasks = {}
     await self.stop_single_task(self.__task_rate_controller, "rate controller")
     await self.stop_single_task(self.__task_recv, "recv worker")
     await self.stop_single_task(self.__task_send, "send worker")
